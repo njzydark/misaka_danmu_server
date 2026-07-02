@@ -1,6 +1,9 @@
+import { useEffect, useState } from 'react'
 import { useRateLimitSSE } from '../../../hooks/useRateLimitSSE'
 import { MyIcon } from '@/components/MyIcon'
 import { useTranslation } from 'react-i18next'
+import { setRateLimitEnabled } from '@/apis'
+import { useMessage } from '@/MessageContext'
 import {
   Card,
   Table,
@@ -10,13 +13,40 @@ import {
   Col,
   Statistic,
   Alert,
+  Switch,
+  Space,
 } from 'antd'
 
 const { Title, Paragraph } = Typography
 
 export const RateLimitPanel = () => {
   const { t } = useTranslation()
-  const { data: status, loading } = useRateLimitSSE()
+  const messageApi = useMessage()
+  const { data: sseStatus, loading } = useRateLimitSSE()
+  const [status, setStatus] = useState(null)
+  const [savingEnabled, setSavingEnabled] = useState(false)
+
+  useEffect(() => {
+    if (sseStatus) {
+      setStatus(sseStatus)
+    }
+  }, [sseStatus])
+
+  const handleEnabledChange = async enabled => {
+    const previousStatus = status
+    setSavingEnabled(true)
+    setStatus(current => current ? { ...current, enabled } : current)
+    try {
+      const res = await setRateLimitEnabled(enabled)
+      setStatus(res.data)
+      messageApi.success(enabled ? t('rateLimitPanel.enableSuccess') : t('rateLimitPanel.disableSuccess'))
+    } catch (error) {
+      setStatus(previousStatus)
+      messageApi.error(error.message || t('rateLimitPanel.saveFailed'))
+    } finally {
+      setSavingEnabled(false)
+    }
+  }
 
   return (
     <div className="my-6">
@@ -42,7 +72,7 @@ export const RateLimitPanel = () => {
             {/* 顶部状态卡片 */}
             <Card type="inner" className="!mb-4">
               <Row gutter={16}>
-                <Col xs={24} sm={12}>
+                <Col xs={24} sm={12} lg={8}>
                   <Statistic
                     title={t('rateLimitPanel.statusLabel')}
                     value={
@@ -50,23 +80,36 @@ export const RateLimitPanel = () => {
                         ? t('rateLimitPanel.verifyFailed')
                         : status.enabled
                           ? t('rateLimitPanel.enabled')
-                          : t('rateLimitPanel.disabled')
+                          : t('rateLimitPanel.disabledRunning')
                     }
                     valueStyle={{
                       color: status.verificationFailed
                         ? '#cf1322'
                         : status.enabled
                           ? '#3f8600'
-                          : '#cf1322'
+                          : '#8c8c8c'
                     }}
                   />
                 </Col>
-                <Col xs={24} sm={12}>
+                <Col xs={24} sm={12} lg={8}>
                   <Statistic.Countdown
                     title={t('rateLimitPanel.resetCountdown')}
                     value={Date.now() + status.secondsUntilReset * 1000}
                     format="HH:mm:ss"
                   />
+                </Col>
+                <Col xs={24} sm={12} lg={8}>
+                  <Space direction="vertical" size={4}>
+                    <span className="text-sm text-gray-500 dark:text-gray-400">{t('rateLimitPanel.switchLabel')}</span>
+                    <Switch
+                      checked={status.enabled}
+                      checkedChildren={t('rateLimitPanel.switchOn')}
+                      unCheckedChildren={t('rateLimitPanel.switchOff')}
+                      loading={savingEnabled}
+                      disabled={status.verificationFailed}
+                      onChange={handleEnabledChange}
+                    />
+                  </Space>
                 </Col>
               </Row>
             </Card>
@@ -85,14 +128,18 @@ export const RateLimitPanel = () => {
                       <Progress
                         percent={status.globalLimit > 0 ? (status.globalRequestCount / status.globalLimit) * 100 : 0}
                         status={
-                          status.globalLimit > 0 && (status.globalRequestCount / status.globalLimit) * 100 >= 100
+                          !status.enabled
+                            ? 'success'
+                            : status.globalLimit > 0 && (status.globalRequestCount / status.globalLimit) * 100 >= 100
                             ? 'exception'
                             : status.globalLimit > 0 && (status.globalRequestCount / status.globalLimit) * 100 >= 80
                               ? 'normal'
                               : 'success'
                         }
                         strokeColor={
-                          status.globalLimit > 0 && (status.globalRequestCount / status.globalLimit) * 100 >= 100
+                          !status.enabled
+                            ? '#52c41a'
+                            : status.globalLimit > 0 && (status.globalRequestCount / status.globalLimit) * 100 >= 100
                             ? '#ff4d4f'
                             : status.globalLimit > 0 && (status.globalRequestCount / status.globalLimit) * 100 >= 80
                               ? '#faad14'
@@ -118,14 +165,18 @@ export const RateLimitPanel = () => {
                       <Progress
                         percent={status.fallback?.totalLimit > 0 ? (status.fallback.totalCount / status.fallback.totalLimit) * 100 : 0}
                         status={
-                          status.fallback?.totalLimit > 0 && (status.fallback.totalCount / status.fallback.totalLimit) * 100 >= 100
+                          !status.enabled
+                            ? 'success'
+                            : status.fallback?.totalLimit > 0 && (status.fallback.totalCount / status.fallback.totalLimit) * 100 >= 100
                             ? 'exception'
                             : status.fallback?.totalLimit > 0 && (status.fallback.totalCount / status.fallback.totalLimit) * 100 >= 80
                               ? 'normal'
                               : 'success'
                         }
                         strokeColor={
-                          status.fallback?.totalLimit > 0 && (status.fallback.totalCount / status.fallback.totalLimit) * 100 >= 100
+                          !status.enabled
+                            ? '#52c41a'
+                            : status.fallback?.totalLimit > 0 && (status.fallback.totalCount / status.fallback.totalLimit) * 100 >= 100
                             ? '#ff4d4f'
                             : status.fallback?.totalLimit > 0 && (status.fallback.totalCount / status.fallback.totalLimit) * 100 >= 80
                               ? '#faad14'
@@ -174,8 +225,8 @@ export const RateLimitPanel = () => {
                         percent = Math.min(100, Math.round((record.requestCount / record.quota) * 100))
                       }
                       // 颜色：有配额且接近/超限用警告色，其余用主题色
-                      const isWarning = !isUnlimited && percent >= 80
-                      const isDanger = !isUnlimited && percent >= 100
+                      const isWarning = status.enabled && !isUnlimited && percent >= 80
+                      const isDanger = status.enabled && !isUnlimited && percent >= 100
                       const barBg = isUnlimited
                         ? 'color-mix(in srgb, var(--color-primary) 18%, var(--ant-color-bg-container, #fff))'
                         : isDanger
@@ -219,8 +270,8 @@ export const RateLimitPanel = () => {
                         )
                       }
                       const percent = (record.requestCount / record.quota) * 100
-                      const isDanger = percent >= 100
-                      const isWarning = percent >= 80
+                      const isDanger = status.enabled && percent >= 100
+                      const isWarning = status.enabled && percent >= 80
                       const color = isDanger ? '#ff4d4f' : isWarning ? '#faad14' : 'var(--color-primary)'
                       const label = isDanger
                         ? t('rateLimitPanel.statusFull')

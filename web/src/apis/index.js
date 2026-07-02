@@ -307,6 +307,9 @@ export const getAvailableScheduledJobs = () =>
 
 /** 获取流控状态 */
 export const getRateLimitStatus = () => api.get('/api/ui/rate-limit/status')
+/** 设置流控启用状态 */
+export const setRateLimitEnabled = enabled =>
+  api.put('/api/ui/rate-limit/enabled', { enabled })
 
 /** ---------------------------------------------------token相关开始------------------------------------------------ */
 /** 获取token列表 */

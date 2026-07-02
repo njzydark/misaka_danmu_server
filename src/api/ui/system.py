@@ -626,6 +626,10 @@ async def _build_rate_limit_status_data(
     )
 
 
+class RateLimitEnabledRequest(BaseModel):
+    enabled: bool = Field(..., description="是否启用流控功能")
+
+
 @router.get("/rate-limit/status", response_model=RateLimitStatusResponse, summary="获取所有流控规则的状态")
 async def get_rate_limit_status(
     request: Request,
@@ -673,6 +677,23 @@ async def get_rate_limit_status(
             "X-Accel-Buffering": "no",
         },
     )
+
+
+@router.put("/rate-limit/enabled", response_model=RateLimitStatusResponse, summary="设置流控启用状态")
+async def update_rate_limit_enabled(
+    payload: RateLimitEnabledRequest,
+    current_user: models.User = Depends(security.get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+    config_manager: ConfigManager = Depends(get_config_manager),
+    scraper_manager: ScraperManager = Depends(get_scraper_manager),
+    rate_limiter: RateLimiter = Depends(get_rate_limiter),
+):
+    """启用或关闭流控功能。关闭后下载流控和后备调用流控都会放行。"""
+    value = "true" if payload.enabled else "false"
+    await crud.update_config_value(session, "rateLimitEnabled", value)
+    config_manager.invalidate("rateLimitEnabled")
+    await rate_limiter.set_enabled(payload.enabled)
+    return await _build_rate_limit_status_data(session, scraper_manager, rate_limiter)
 
 
 # ==================== Docker 容器管理 API ====================

@@ -43,6 +43,7 @@ from src.api.mcp import setup_mcp
 from src.ai import AIMatcherManager
 from src.ai.ai_prompts import DEFAULT_AI_MATCH_PROMPT, DEFAULT_AI_RECOGNITION_PROMPT, DEFAULT_AI_ALIAS_VALIDATION_PROMPT, DEFAULT_AI_ALIAS_EXPANSION_PROMPT, DEFAULT_AI_SEASON_MAPPING_PROMPT
 from src.rate_limiter import RateLimiter
+from src.rate_limiter_toggle import install_rate_limit_toggle
 from src._version import APP_VERSION
 from src import security
 from src.frontend import mount_frontend, register_pwa_routes
@@ -217,7 +218,10 @@ async def lifespan(app: FastAPI):
         }
 
     # 初始化关键组件（同步执行，确保启动正常）
-    app.state.rate_limiter = RateLimiter(session_factory, app.state.scraper_manager)
+    app.state.rate_limiter = install_rate_limit_toggle(
+        RateLimiter(session_factory, app.state.scraper_manager),
+        session_factory,
+    )
     app.include_router(app.state.metadata_manager.router, prefix="/api/metadata")
 
     # Add bangumi specific routes with /bangumi prefix
